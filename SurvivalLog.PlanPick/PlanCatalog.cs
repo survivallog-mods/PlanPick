@@ -20,11 +20,42 @@ internal static class PlanCatalog
     internal static readonly List<string> BuildLog = new();
     private static int _builtTalentCount = -1;      // 构建时的 Talent 表行数；行数变=表被重建或他 mod 注入 → 目录重建
 
+    // 1.2.24510 新增但官方设为 Available=0（未入每日抽卡池）的 Type=2 规划卡：多蛋/多胎/藏货共 16 张
+    private static readonly HashSet<int> ExtraUnpooledIds = new()
+    {
+        32191, 32192, 32193, // 禽类多蛋 Lv1~3
+        32201, 32202, 32203, // 野兔多胎 Lv1~3
+        32211, 32212, 32213, // 鼠类多胎 Lv1~3
+        32221, 32222, 32223, // 鱼类多苗 Lv1~3
+        31712, 31713, 31714, 31715, // 医院藏货/学校藏货
+    };
+
+    private static HashSet<int> CollectFurniturePlanTalentEnhIds(GameCore.HotUpdate.ConfigManager cm)
+    {
+        var ids = new HashSet<int>();
+        try
+        {
+            var raw = cm.Get_Config_GlobalSetting("FurniturePlanTalentEnh")?.Params3;
+            if (string.IsNullOrEmpty(raw)) return ids;
+            foreach (var seg in raw.Split(';'))
+            {
+                var colon = seg.IndexOf(':');
+                if (colon < 0 || colon + 1 >= seg.Length) continue;
+                foreach (var tok in seg.Substring(colon + 1).Split('|'))
+                    if (int.TryParse(tok.Trim(), out var id) && id > 0) ids.Add(id);
+            }
+        }
+        catch { }
+        return ids;
+    }
+
     internal static bool Build(GameCore.HotUpdate.ConfigManager cm)
     {
         var talentDict = cm._Config_Talent_Dict; var groupDict = cm._Config_RandomGroup_Dict;
         var dailyDict = cm._Config_DailyRandom_Dict; var condDict = cm._Config_ConditionSet_Dict;
-        if (talentDict == null || groupDict == null || dailyDict == null || condDict == null) return false;
+        var globalDict = cm._Config_GlobalSetting_Dict;
+        if (talentDict == null || groupDict == null || dailyDict == null || condDict == null || globalDict == null) return false;
+        if (talentDict.Count == 0 || groupDict.Count == 0 || dailyDict.Count == 0 || condDict.Count == 0 || globalDict.Count == 0) return false;
         if (Plans != null)
         {
             // 失效复核（2026-10-25 465 项事故）：目录曾"构建即终身缓存"，注入晚到/表重建都追不进——
@@ -36,7 +67,7 @@ internal static class PlanCatalog
             BuildLog.Add("Talent 表行数 " + _builtTalentCount + "→" + talentDict.Count + "，目录重建");
             Plans = null;
         }
-        try { BuildCore(talentDict, groupDict, dailyDict, condDict); _builtTalentCount = talentDict.Count; return true; }
+        try { BuildCore(cm, talentDict, groupDict, dailyDict, condDict); _builtTalentCount = talentDict.Count; return true; }
         // 每 2s 重试下 BuildLog 只保留首条异常（与上一条相同则不重复添加，防无限增长）
         catch (Exception e)
         {
@@ -48,40 +79,58 @@ internal static class PlanCatalog
     }
 
     private static void BuildCore(
+        GameCore.HotUpdate.ConfigManager cm,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Talent> talentDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_RandomGroup> groupDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_DailyRandom> dailyDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_ConditionSet> condDict)
     {
-        // ---- 1) 名单：Type==2 && Available==1（审计定稿，与官方可抽集合一致）----
+        // ---- 1) 名单：Type==2 && (Available==1 || 家具规划强化卡 || ExtraUnpooledIds) ----
+        var furnitureEnhIds = CollectFurniturePlanTalentEnhIds(cm);
         var rows = new List<GameCore.HotUpdate.Config_Talent>();
-        foreach (var kv in talentDict) { var r = kv.Value; if (r.Type == 2 && r.Available == 1) rows.Add(r); }
+        foreach (var kv in talentDict)
+        {
+            var r = kv.Value;
+            if (r.Type == 2 && (r.Available == 1 || furnitureEnhIds.Contains(r.ID) || ExtraUnpooledIds.Contains(r.ID)))
+                rows.Add(r);
+        }
 
-        // ---- 2) 池最早出现日：DailyRandom.RandomPlanID ∪ SpecifiedPlanID，组→日取首见 ----
+        // ---- 2) 池最早出现日：DailyRandom.RandomPlanID ∪ SpecifiedPlanID，组→日取最小值 ----
         var poolFirstDay = new Dictionary<int, int>();
         foreach (var kv in dailyDict)
         {
             var r = kv.Value; int day = r.Day;
-            foreach (var g in r.RandomPlanID) if (g != 0 && !poolFirstDay.ContainsKey(g)) poolFirstDay[g] = day;
-            foreach (var g in r.SpecifiedPlanID) if (g != 0 && !poolFirstDay.ContainsKey(g)) poolFirstDay[g] = day;
+            if (r.RandomPlanID != null)
+                foreach (var g in r.RandomPlanID)
+                    if (g != 0 && (!poolFirstDay.TryGetValue(g, out var cur) || day < cur)) poolFirstDay[g] = day;
+            if (r.SpecifiedPlanID != null)
+                foreach (var g in r.SpecifiedPlanID)
+                    if (g != 0 && (!poolFirstDay.TryGetValue(g, out var cur) || day < cur)) poolFirstDay[g] = day;
         }
         var planDay = new Dictionary<int, int>();
         foreach (var kv in groupDict)
         {
-            var g = kv.Value; if (!poolFirstDay.TryGetValue(g.ID, out var d)) continue;
+            var g = kv.Value; if (g.IdList == null || !poolFirstDay.TryGetValue(g.ID, out var d)) continue;
             foreach (var id in g.IdList)
                 if (!planDay.TryGetValue(id, out var cur) || d < cur) planDay[id] = d;
         }
 
         // ---- 3) 分类（与 gen_data.js 同序）：物资→扩建→属性→功能 ----
         var materialIds = new HashSet<int>();
-        foreach (var kv in groupDict) { var g = kv.Value; if (g.ID == 1005 || g.ID == 1009) foreach (var id in g.IdList) materialIds.Add(id); }
+        foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && (g.ID == 1005 || g.ID == 1009)) foreach (var id in g.IdList) materialIds.Add(id); }
         var expandPool = new HashSet<int>();
-        foreach (var kv in groupDict) { var g = kv.Value; if (g.ID == 9122) foreach (var id in g.IdList) expandPool.Add(id); }
-        string CatOf(GameCore.HotUpdate.Config_Talent r) =>
-            materialIds.Contains(r.ID) ? "material"
-            : (r.Name_Local ?? "").StartsWith("扩建·") || expandPool.Contains(r.ID) ? "expand"
-            : (r.ID >= 30000 && r.ID < 31000) ? "attribute" : "function";
+        foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && g.ID == 9122) foreach (var id in g.IdList) expandPool.Add(id); }
+        var attrPool = new HashSet<int>();
+        foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && g.ID == 9241) foreach (var id in g.IdList) attrPool.Add(id); }
+        string CatOf(GameCore.HotUpdate.Config_Talent r)
+        {
+            var n = r.Name_Local ?? "";
+            var d = r.Dec_Local ?? "";
+            if (materialIds.Contains(r.ID) || n.StartsWith("空投补给")) return "material";
+            if (n.StartsWith("扩建·") || d.Contains("家具位") || (expandPool.Contains(r.ID) && (n.Contains("位") || d.Contains("置物位")))) return "expand";
+            if (attrPool.Contains(r.ID) || (r.ID >= 30000 && r.ID < 31000)) return "attribute";
+            return "function";
+        }
 
         // ---- 4) 二级：前置链系列（LCP 剥尾 Lv/·）；扩建取区域段；专属家具位 ----
         var condById = new Dictionary<int, GameCore.HotUpdate.Config_ConditionSet>();
@@ -122,9 +171,12 @@ internal static class PlanCatalog
                 if (tn != null) for (int i = 0; i < tn.Count; i++) e.PrereqIds.Add(tn[i]);
                 if (c.SurvivalToDay > 0) e.SpecialDesc.Add("生存至第" + c.SurvivalToDay + "天");
                 if (c.NeedFurnitureIds != null && c.NeedFurnitureIds.Count > 0) e.SpecialDesc.Add("需持有特定家具");
-                if (c.EventTag != null && c.EventTag.Count > 0) e.SpecialDesc.Add("需解锁特定地点/事件");
+                if (c.NeedFurnitureObtainable != null && c.NeedFurnitureObtainable.Count > 0) e.SpecialDesc.Add("需可制作特定家具");
+                if ((c.EventTag != null && c.EventTag.Count > 0) || (c.EventTagOr != null && c.EventTagOr.Count > 0)) e.SpecialDesc.Add("需解锁特定地点/事件");
+                if (c.ExploreLevel > 0) e.SpecialDesc.Add("需探索等级" + c.ExploreLevel);
                 if (c.DefenseLevel > 0) e.SpecialDesc.Add("需防御等级" + c.DefenseLevel);
                 if (c.NeedTrapObtainable != null && c.NeedTrapObtainable.Count > 0) e.SpecialDesc.Add("需可制作特定防御装置");
+                if (c.PlantPotCount > 0) e.SpecialDesc.Add("需持有至少" + c.PlantPotCount + "个花盆");
                 if (c.BuffNeed != null && c.BuffNeed.Count > 0) e.SpecialDesc.Add("需特定状态");
                 if (c.HistoryCount > 0) e.SpecialDesc.Add("需历史记录");
             }

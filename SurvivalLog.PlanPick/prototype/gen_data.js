@@ -12,26 +12,48 @@ const talent = tables('Config_Talent.json').data;
 const groups = tables('Config_RandomGroup.json').data;
 const daily = tables('Config_DailyRandom.json').data;
 const condSets = tables('Config_ConditionSet.json').data;
+let globalSettings = [];
+try { globalSettings = tables('Config_GlobalSetting.json').data || []; } catch { }
+
+const extraUnpooledIds = new Set([
+    32191, 32192, 32193,
+    32201, 32202, 32203,
+    32211, 32212, 32213,
+    32221, 32222, 32223,
+    31712, 31713, 31714, 31715,
+]);
+const furnitureEnhIds = new Set();
+const fpEnhRow = globalSettings.find(x => x.ID === 'FurniturePlanTalentEnh');
+if (fpEnhRow && fpEnhRow.Params3) {
+    String(fpEnhRow.Params3).split(';').forEach(seg => {
+        const idx = seg.indexOf(':');
+        if (idx < 0) return;
+        seg.slice(idx + 1).split('|').forEach(tok => { const id = parseInt(tok.trim(), 10); if (id > 0) furnitureEnhIds.add(id); });
+    });
+}
 
 // ---- 池最早出现日（DailyRandom 引用为准）----
 const poolFirstDay = {};
 daily.forEach(r => (r.RandomPlanID || []).concat(r.SpecifiedPlanID || []).forEach(g => {
-    if (g && !(g in poolFirstDay)) poolFirstDay[g] = r.Day;
+    if (g && (!(g in poolFirstDay) || r.Day < poolFirstDay[g])) poolFirstDay[g] = r.Day;
 }));
 
 // ---- 分类（按序判定）----
 const materialIds = new Set();
 groups.filter(g => [1005, 1009].includes(g.ID)).forEach(g => (g.IdList || []).forEach(id => materialIds.add(id)));
 const expandPool = new Set((groups.find(g => g.ID === 9122) || { IdList: [] }).IdList);
+const attrPool = new Set((groups.find(g => g.ID === 9241) || { IdList: [] }).IdList);
 
 function category(r) {
-    if (materialIds.has(r.ID)) return 'material';
-    if (String(r.Name_Local || '').startsWith('扩建·') || expandPool.has(r.ID)) return 'expand';
-    if (r.ID >= 30000 && r.ID < 31000) return 'attribute';
+    const n = String(r.Name_Local || '');
+    const d = String(r.Dec_Local || '');
+    if (materialIds.has(r.ID) || n.startsWith('空投补给')) return 'material';
+    if (n.startsWith('扩建·') || d.includes('家具位') || (expandPool.has(r.ID) && (n.includes('位') || d.includes('置物位')))) return 'expand';
+    if (attrPool.has(r.ID) || (r.ID >= 30000 && r.ID < 31000)) return 'attribute';
     return 'function';
 }
 
-const rows_raw = talent.filter(r => r.Type === 2 && r.Available === 1);
+const rows_raw = talent.filter(r => r.Type === 2 && (r.Available === 1 || furnitureEnhIds.has(r.ID) || extraUnpooledIds.has(r.ID)));
 
 // ---- 每规划解锁日 = 所属各池最早日的最小值 ----
 const planDay = {};
@@ -97,9 +119,12 @@ function conditions(r) {
     const special = [];
     if (c.SurvivalToDay) special.push('生存至第' + c.SurvivalToDay + '天');
     if ((c.NeedFurnitureIds || []).length) special.push('需持有特定家具');
-    if ((c.EventTag || []).length) special.push('需解锁特定地点/事件');
+    if ((c.NeedFurnitureObtainable || []).length) special.push('需可制作特定家具');
+    if ((c.EventTag || []).length || (c.EventTagOr || []).length) special.push('需解锁特定地点/事件');
+    if (c.ExploreLevel) special.push('需探索等级' + c.ExploreLevel);
     if (c.DefenseLevel) special.push('需防御等级' + c.DefenseLevel);
     if ((c.NeedTrapObtainable || []).length) special.push('需可制作特定防御装置');
+    if (c.PlantPotCount) special.push('需持有至少' + c.PlantPotCount + '个花盆');
     if ((c.BuffNeed || []).length) special.push('需特定状态');
     if (c.HistoryCount) special.push('需历史记录');
     return { prereq, special };
