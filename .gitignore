@@ -1,3 +1,5 @@
 bin/
 obj/
 release/
+/发版物料/
+coscli_output/
