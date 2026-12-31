@@ -1,0 +1,28 @@
+{
+  "contractSpec": 1,
+  "verifiedGamekb": "2026-12-30_27783103",
+  "hooks": [
+    { "type": "GameCore.HotUpdate.Battle.Logic.SurvivalResultsManager", "member": "OnBuySurvivalPlan", "kind": "harmony", "sig": "(int)", "why": "购买非今日候选的自选规划时临时按倍率改写 Config_Talent.LvUpCost，Finalizer 还原" }
+  ],
+  "events": [
+    { "kind": "postMessage", "name": "CLICK_BUY", "pageId": "RogueSelect", "why": "复用官方购买链提交自选规划 ID" }
+  ],
+  "tables": [
+    { "table": "Config_ConditionSet", "cols": ["ID","Source","TalentNeed","SurvivalToDay","NeedFurnitureIds","NeedFurnitureObtainable","EventTag","EventTagOr","ExploreLevel","DefenseLevel","NeedTrapObtainable","PlantPotCount","BuffNeed","HistoryCount"], "invariant": "推导前置系列链(PlanLvGate*)与未解锁原因提示" },
+    { "table": "Config_DailyRandom", "cols": ["Day","RandomPlanID","SpecifiedPlanID"], "invariant": "反算每张规划卡进入每日抽取池的最早解锁日" },
+    { "table": "Config_GlobalSetting", "accessor": "Get_Config_GlobalSetting", "cols": ["ID","Params3"], "keys": ["FurniturePlanTalentEnh"], "watch": ["schema","rowSemantics"], "invariant": "解析家具规划强化卡名单纳入可用目录" },
+    { "table": "Config_PlayerSelect", "cols": ["ID","Name_Local"], "invariant": "角色专属规划锁定提示映射角色名称" },
+    { "table": "Config_RandomGroup", "cols": ["ID","IdList"], "keys": [1005,1009,9122,9241], "watch": ["schema","rowSemantics"], "invariant": "按组 ID 1005/1009/9122/9241 划分物资/扩建/属性分类并映射解锁日" },
+    { "table": "Config_Talent", "cols": ["ID","Type","Available","LvUpCost","WebIcon","ConditionSetId","PlayerSelectId","Name_Local","Dec_Local","IsReget"], "invariant": "筛选 Type==2 规划目录、动态读角色锁，并在 OnBuySurvivalPlan 期间临时改写 LvUpCost" }
+  ],
+  "webui": {
+    "pages": [
+      { "dir": "RogueSelect", "mode": "inject", "anchors": [".footer-right","CLICK_BUY",".ghost-btn",".primary-btn",".icon-frame"], "risk": "入口按钮插入 .footer-right 首位，弹层复用官方按钮/图标框样式并直发 CLICK_BUY" }
+    ]
+  },
+  "chains": [
+    "PlanTicker -> Injector.Tick/FocusTick -> RogueSelect iframe 注入 page.js + WebUILayer.IsPageActive/SetKeyboardEnabled + IME On",
+    "PlanState.TryBuildPayload -> ReduxUISystem(State_Web_RogueSelect/State_Data_Talent) + ConditionSetManager.CheckConditionSet -> __PlanPickBoot",
+    "page.js postMessage(CLICK_BUY) -> SurvivalResultsManager.OnBuySurvivalPlan -> CostPatch Prefix/Finalizer 临时加价并还原"
+  ]
+}
