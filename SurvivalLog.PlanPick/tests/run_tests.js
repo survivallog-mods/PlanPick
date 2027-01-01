@@ -11,7 +11,7 @@ const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');            // SurvivalLog.PlanPick
 const PROTO = path.join(ROOT, 'prototype');
-const WEBUI = path.join(ROOT, '../gamekb/2026-10-23_26157732/webui');
+const WEBUI = path.join(ROOT, '../../gamekb/2026-12-30_27783103/webui');
 const PORT = parseInt(process.env.PP_PORT || process.argv[2] || '8613', 10);
 
 // ---------- golden 合成（C# Task 4 将产出同构 JSON；此处为 plan_data.json 转换） ----------
@@ -29,8 +29,9 @@ function buildGolden(q) {
   const day = +q.day || 20, role = +q.role || 0;
   const points = q.points !== undefined ? +q.points : 150;
   const mult = Math.round(+q.mult || 200);   // 整数百分比（与 C# CostMultiplierPercent 同构）
+  const showUnpooled = q.showUnpooled === '1' || q.showUnpooled === 'true';   // 与 C# ShowUnpooled 默认 false 同构
   const todayIds = PD.todaySample;                     // [30011, 30661, 31442]（今日候选样例）
-  const plans = PD.plans.map(p => {
+  const plans = PD.plans.filter(p => showUnpooled || p.unlockDay !== null).map(p => {
     const reasons = [];
     if (p.unlockDay !== null && day < p.unlockDay) reasons.push('第 ' + p.unlockDay + ' 天解锁（当前第 ' + day + ' 天）');
     (p.prereq || []).forEach(pr => reasons.push('需先激活「' + pr.name + '」'));
@@ -46,8 +47,9 @@ function buildGolden(q) {
   });
   return { plans, categories: PD.categories, today: todayIds, points, mult, day, role, roleNames: ROLE_NAMES };
 }
-const GOLD0 = buildGolden({});                          // 基准（day20/role0/points150/mult2）
-const COST_BY_ID = new Map(GOLD0.plans.map(p => [p.id, p.cost]));
+const GOLD0 = buildGolden({});                          // 基准（day20/role0/points150/mult200/showUnpooled=false）
+const GOLD_UNPOOLED = buildGolden({ showUnpooled: '1' });
+const COST_BY_ID = new Map(GOLD_UNPOOLED.plans.map(p => [p.id, p.cost]));
 
 // ---------- http 服务 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg' };
@@ -112,14 +114,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     eq(await page.evaluate(() => document.getElementById('officialGrid').children.length), 0, '官方卡区保持空（零接触）');
     eq(await page.evaluate(() => document.querySelectorAll('style#pp-style').length), 1, '样式只注入一份');
 
-    // C) 打开弹层：初始点数/tab 计数/全部 tab 无二级 chips
+    // C) 打开弹层：初始点数/tab 计数/无家具扩建 tab/已迁家具规划卡清零/不入池默认隐藏
     await page.click('.pp-entry-btn');
     await sleep(300);
     eq(await page.locator('#ppPoints').innerText(), '150', '初始剩余生存点 150');
     ok((await page.locator('#ppMultHint').innerText()).includes('200%'), '加成提示 200%');
-    eq(await page.locator('.pp-tab').count(), 5, 'tab = 全部+4 分类');
-    ok((await page.locator('.pp-tab[data-tab="all"]').innerText()).includes('465'), '全部 tab 计数 465');
+    eq(await page.locator('.pp-tab').count(), 4, 'tab = 全部+3 分类');
+    eq(await page.locator('.pp-tab[data-tab="expand"]').count(), 0, '家具扩建 tab 已移除');
+    ok((await page.locator('.pp-tab[data-tab="all"]').innerText()).includes(String(GOLD0.plans.length)), '全部 tab 计数=' + GOLD0.plans.length);
     eq(await page.locator('.pp-sub').count(), 0, '全部 tab 无二级 chips');
+    // 回归：已迁家具规划的旧配方/旧强化/Avail=0 专属强化均不在目录中，33011 见缝插针归功能强化
+    const allIds = new Set(GOLD_UNPOOLED.plans.map(p => p.id));
+    for (const badId of [31362, 31368, 31425, 31751, 31384, 31941, 31261, 33111, 33121, 33131, 33141]) {
+        ok(!allIds.has(badId), '已迁家具规划卡 ' + badId + ' 不再出现');
+    }
+    const p33011 = GOLD0.plans.find(p => p.id === 33011);
+    ok(p33011 && p33011.cat === 'function', '33011 见缝插针归入 function');
+    ok(GOLD0.plans.every(p => p.unlockDay !== null), '默认 showUnpooled=false 不含不入池卡');
+    ok(GOLD_UNPOOLED.plans.some(p => p.id === 32191 && p.unlockDay === null), '开启 showUnpooled=true 保留 16 张多蛋/多胎/藏货');
 
     // D) 属性 tab：chips 换行无横向溢出 / 独立规划筛选收窄
     await page.click('.pp-tab[data-tab="attribute"]');
@@ -177,8 +189,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(4200);
     ok(!(await page.locator('#ppWhy').isVisible()), '原因弹泡 3.8s 自动隐藏');
 
-    // H) 家具扩建 tab：角色锁因用官方角色名（role=0 全部角色专属锁定）
-    await page.click('.pp-tab[data-tab="expand"]');
+    // H) 功能强化 tab：角色锁因用官方角色名（role=0 全部角色专属锁定）
+    await page.click('.pp-tab[data-tab="function"]');
     await sleep(250);
     const roleWhy = await page.evaluate(() => {
         const cards = [...document.querySelectorAll('.pp-card.locked')];
@@ -238,7 +250,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     eq(await page.locator('.pp-entry-btn').count(), 1, '重复 boot 后仍一个入口按钮');
     ok((await page.locator('.pp-card').count()) > 0, '重复 boot 后列表仍渲染');
 
-    // L) 天数 20→50：全量加载后锁定卡减少；回推 20 恢复（服务端重算 state）
+    // L) 天数 20→1→20：全量加载后低天数锁定增加、回推 20 恢复（服务端重算 state）
     await page.click('.pp-tab[data-tab="all"]');
     await page.click('.pp-state[data-state="all"]');
     await page.locator('#ppSearch').fill('');
@@ -247,16 +259,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 8 && await page.locator('#ppMore').isVisible().catch(() => false); i++) await page.click('#ppMore');
     await sleep(200);
     const allRendered = await page.locator('.pp-card').count();
-    eq(allRendered, 465, '加载更多后全量 465 张: ' + allRendered);
+    eq(allRendered, GOLD0.plans.length, '加载更多后全量 ' + GOLD0.plans.length + ' 张: ' + allRendered);
     const lock20 = await page.locator('.pp-card.locked').count();
-    await page.evaluate(() => window.__fixtureSet({ day: 50 }));
+    await page.evaluate(() => window.__fixtureSet({ day: 1 }));
     await sleep(350);
-    const lock50 = await page.locator('.pp-card.locked').count();
-    ok(lock50 < lock20, 'day50 锁定减少: ' + lock20 + ' -> ' + lock50);
+    for (let i = 0; i < 8 && await page.locator('#ppMore').isVisible().catch(() => false); i++) await page.click('#ppMore');
+    await sleep(150);
+    const lock1 = await page.locator('.pp-card.locked').count();
+    ok(lock1 > lock20, 'day1 锁定多于 day20: ' + lock20 + ' -> ' + lock1);
     await page.evaluate(() => window.__fixtureSet({ day: 20 }));
     await sleep(350);
+    for (let i = 0; i < 8 && await page.locator('#ppMore').isVisible().catch(() => false); i++) await page.click('#ppMore');
+    await sleep(150);
     const lock20b = await page.locator('.pp-card.locked').count();
     eq(lock20b, lock20, '回推 day20 锁定恢复: ' + lock20b + ' vs ' + lock20);
+
+    // L2) showUnpooled=true 开关切回后包含不入池卡（374 张），切回 false 恢复（348 张）
+    await page.evaluate(() => window.__fixtureSet({ showUnpooled: 1 }));
+    await sleep(350);
+    eq(parseInt(await page.locator('.pp-tab[data-tab="all"] .cnt').innerText()), GOLD_UNPOOLED.plans.length, '开启 showUnpooled 计数=' + GOLD_UNPOOLED.plans.length);
+    await page.evaluate(() => window.__fixtureSet({ showUnpooled: 0 }));
+    await sleep(350);
+    eq(parseInt(await page.locator('.pp-tab[data-tab="all"] .cnt').innerText()), GOLD0.plans.length, '关闭 showUnpooled 计数恢复=' + GOLD0.plans.length);
 
     // M) 点数不足（显示层逻辑）：points=15 → too-expensive 卡出现，恢复后消失
     await page.evaluate(() => window.__fixtureSet({ points: 15 }));
@@ -266,17 +290,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await page.evaluate(() => window.__fixtureSet({ points: 150 }));
     await sleep(350);
 
-    // N) 搜索"扩建"有结果 + 计数联动（2026-10-24 作者反馈：tab/chips 数量要关联搜索、0 计数隐藏）
+    // N) 搜索"心态"有结果 + 计数联动（2026-10-24 作者反馈：tab/chips 数量要关联搜索、0 计数隐藏）
     const cntBefore = parseInt(await page.locator('.pp-tab[data-tab="all"] .cnt').innerText());
-    await page.locator('#ppSearch').fill('扩建');
+    const attrBefore = parseInt(await page.locator('.pp-tab[data-tab="attribute"] .cnt').innerText());
+    await page.locator('#ppSearch').fill('心态');
     await sleep(250);
-    ok((await page.locator('.pp-card').count()) > 0, '搜索"扩建"有结果');
+    ok((await page.locator('.pp-card').count()) > 0, '搜索"心态"有结果');
     const cntSearched = parseInt(await page.locator('.pp-tab[data-tab="all"] .cnt').innerText());
     ok(cntSearched < cntBefore && cntSearched > 0, '搜索联动 tab 计数: ' + cntBefore + ' -> ' + cntSearched);
     const zeroChips = await page.evaluate(() => [...document.querySelectorAll('.pp-sub .cnt')].filter(e => parseInt(e.textContent) === 0).length);
     eq(zeroChips, 0, '搜索后无 0 计数二级 chip');
     const attrCnt = parseInt(await page.locator('.pp-tab[data-tab="attribute"] .cnt').innerText());
-    ok(attrCnt >= 0 && attrCnt < 93, '分类 tab 计数随搜索下降: attribute=' + attrCnt);
+    ok(attrCnt >= 0 && attrCnt < attrBefore, '分类 tab 计数随搜索下降: attribute=' + attrCnt + '/' + attrBefore);
     await page.locator('#ppSearch').fill('');
     await sleep(150);
 

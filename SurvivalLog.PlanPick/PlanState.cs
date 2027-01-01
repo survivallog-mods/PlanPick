@@ -103,11 +103,13 @@ internal static class PlanState
         var sb = new StringBuilder(64 * 1024);
         var roleCache = new Dictionary<int, List<int>>();   // 本次 payload 构建内的表现值缓存
         sb.Append("{\"plans\":[");
-        int n = 0, shown = 0;
+        int n = 0, shown = 0, blocked = 0;
         foreach (var p in PlanCatalog.Plans)
         {
+            if (IsBlockedForCurrentSave(p)) { blocked++; continue; }
             n++;
-            if (p.UnlockDay == null && !showUnpooled) continue;
+            bool isToday = _today != null && _today.Contains(p.Id);
+            if (p.UnlockDay == null && !showUnpooled && !p.IsMod && !isToday) continue;
             // lockState: bought/locked/ok（点数是否够 JS 侧用 points 判，不在此算）
             string state; var reasons = new List<string>();
             if (activated.Contains(p.Id)) state = "bought";
@@ -141,22 +143,21 @@ internal static class PlanState
                 state = reasons.Count > 0 ? (showLocked ? "locked" : "skip") : "ok";
             }
             if (state == "skip") continue;
-            if (n > 1 && shown > 0) sb.Append(',');
+            if (shown > 0) sb.Append(',');
             sb.Append("{\"id\":").Append(p.Id)
               .Append(",\"name\":\"").Append(JsEscapePublic(p.Name)).Append("\",\"desc\":\"").Append(JsEscapePublic(p.Desc)).Append('"')
               .Append(",\"icon\":\"").Append(JsEscapePublic(p.Icon)).Append("\",\"cost\":").Append(p.Cost)
               .Append(",\"isReget\":").Append(p.IsReget ? "true" : "false")
               .Append(",\"cat\":\"").Append(p.Cat).Append("\",\"sub\":").Append(p.Sub == null ? "null" : "\"" + JsEscapePublic(p.Sub) + "\"")
               .Append(",\"unlockDay\":").Append(p.UnlockDay == null ? "null" : p.UnlockDay.Value.ToString())
-              .Append(",\"today\":").Append(_today != null && _today.Contains(p.Id) ? "true" : "false")
+              .Append(",\"today\":").Append(isToday ? "true" : "false")
               .Append(",\"exclusive\":").Append(p.RoleIds.Count > 0 ? "true" : "false")
               .Append(",\"state\":\"").Append(state).Append("\",\"reasons\":[");
             for (int i = 0; i < reasons.Count; i++) { if (i > 0) sb.Append(','); sb.Append('"').Append(JsEscapePublic(reasons[i])).Append('"'); }
             sb.Append("]}");
             shown++;
         }
-        sb.Append("],\"categories\":[{\"key\":\"attribute\",\"name\":\"属性成长\"},{\"key\":\"function\",\"name\":\"功能强化\"},")
-          .Append("{\"key\":\"expand\",\"name\":\"家具扩建\"},{\"key\":\"material\",\"name\":\"物资贸易\"}]")
+        sb.Append("],\"categories\":[{\"key\":\"attribute\",\"name\":\"属性成长\"},{\"key\":\"function\",\"name\":\"功能强化\"},{\"key\":\"material\",\"name\":\"物资贸易\"}]")
           .Append(",\"today\":[");
         if (_today != null)
         {
@@ -169,8 +170,31 @@ internal static class PlanState
         int rn = 0; foreach (var kv in roleNames) { if (rn++ > 0) sb.Append(','); sb.Append(kv.Key).Append(":\"").Append(JsEscapePublic(kv.Value)).Append('"'); }
         sb.Append("}}");
         json = sb.ToString();
-        logs.Add("规划 " + shown + "/" + n + " 项（今日候选 " + (_today == null ? 0 : _today.Count) + "，第 " + _day + " 天，点数 " + points + "，加成 " + percent + "%）");
+        logs.Add("规划 " + shown + "/" + n + " 项（已屏蔽 " + blocked + "，今日候选 " + (_today == null ? 0 : _today.Count) + "，第 " + _day + " 天，点数 " + points + "，加成 " + percent + "%）");
         return shown > 0;
+    }
+
+    private static bool _warnedBlockCheck;
+    private static bool IsBlockedForCurrentSave(PlanEntry p)
+    {
+        try
+        {
+            if (GameCore.HotUpdate.ModPlanCardPools.IsMissing(p.Id)) return true;
+            if (GameCore.HotUpdate.GameKey.IsPlanCardBlockedForCurrentSave(p.Id)) return true;
+            if (GameCore.HotUpdate.GameKey.IsRowBlockedInDemoTwo(p.DemoTwoMode)) return true;
+            if (GameCore.HotUpdate.GameKey.IsRowBlockedInEndless(p.EndlessMode)) return true;
+            if (p.EndlessMode == 6 && GameCore.HotUpdate.GameKey.IsPureEndlessActive) return true;
+            return false;
+        }
+        catch (Exception e)
+        {
+            if (!_warnedBlockCheck)
+            {
+                _warnedBlockCheck = true;
+                PlanPickPlugin.Log.LogWarning("[PlanPick] 官方屏蔽判定异常: " + e.Message);
+            }
+            return false;
+        }
     }
 
     /// <summary>读某规划运行时 PlayerSelectId 表现值（互通类 mod 可能已清空；空列表=不限）。null=读取失败，调用方回退目录原值。</summary>

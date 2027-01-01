@@ -26,11 +26,12 @@ const PORT = process.argv[2] || '8612';
     await page.click('#cfCancel');
     await page.waitForTimeout(150);
 
-    // 2) tab 计数 = 1(全部) + 4 分类；全部 = 465
+    // 2) tab 计数 = 1(全部) + 3 分类；全部 = 非空
     const tabCnt = await page.locator('.pp-tab').count();
-    assert.equal(tabCnt, 5, 'tabs = all+4');
+    assert.equal(tabCnt, 4, 'tabs = all+3');
+    assert.equal(await page.locator('.pp-tab[data-tab="expand"]').count(), 0, 'expand tab removed');
     const allTabText = await page.locator('.pp-tab[data-tab="all"]').innerText();
-    assert.ok(allTabText.includes('465'), 'all tab count 465: ' + allTabText);
+    assert.ok(/\d+/.test(allTabText), 'all tab count present: ' + allTabText);
 
     // 2b) 二级筛选：全部 tab 无 chips；属性 tab chips 换行无横向滚动、溢出出现"更多"可展开
     assert.equal(await page.locator('.pp-sub').count(), 0, 'no sub chips on all-tab');
@@ -95,8 +96,8 @@ const PORT = process.argv[2] || '8612';
     const whyText = await page.locator('#ppWhy').innerText();
     assert.ok(/解锁|激活|专属|需要/.test(whyText), 'why text meaningful: ' + whyText.slice(0, 60));
 
-    // 4b) 角色锁因用官方角色名（专属规划集中在家具扩建/功能强化；Config_PlayerSelect.Name_Local）
-    await page.locator('.pp-tab[data-tab="expand"]').click();
+    // 4b) 角色锁因用官方角色名（Config_PlayerSelect.Name_Local）
+    await page.locator('.pp-tab[data-tab="function"]').click();
     await page.locator('#roleSel').selectOption('0');
     await page.waitForTimeout(250);
     const roleWhy = await page.evaluate(() => {
@@ -123,21 +124,21 @@ const PORT = process.argv[2] || '8612';
     assert.equal(parseInt(after), parseInt(before) - pay, 'points deducted');
     assert.ok((await page.locator('.pp-card.bought').count()) >= 1, 'bought stamp appears');
 
-    // 7) 天数滑到 50：未解锁计数下降（D49 解锁）
-    await page.locator('#daySlider').fill('50');
+    // 7) 天数滑到 1：未解锁计数增加（D11/12/20 锁住），回推 20 恢复
+    await page.locator('#daySlider').fill('1');
     await page.locator('#devbar').click(); // 触发渲染
     await page.waitForTimeout(200);
-    const devStats50 = await page.locator('#devStats').innerText();
+    const devStats1 = await page.locator('#devStats').innerText();
     await page.locator('#daySlider').fill('20');
     await page.waitForTimeout(200);
     const devStats20 = await page.locator('#devStats').innerText();
     const un = t => parseInt(t.match(/未解锁 (\d+)/)[1]);
-    assert.ok(un(devStats50) < un(devStats20), 'day50 unlocks more: ' + devStats50 + ' vs ' + devStats20);
+    assert.ok(un(devStats1) > un(devStats20), 'day1 locks more than day20: ' + devStats1 + ' vs ' + devStats20);
 
-    // 8) 搜索"扩建"有结果（先回全部 tab，避免分类 tab 内搜不到）
+    // 8) 搜索"心态"有结果（先回全部 tab，避免分类 tab 内搜不到）
     await page.locator('.pp-tab[data-tab="all"]').click();
     await page.waitForTimeout(150);
-    await page.locator('#ppSearch').fill('扩建');
+    await page.locator('#ppSearch').fill('心态');
     await page.waitForTimeout(200);
     assert.ok((await page.locator('.pp-card').count()) > 0, 'search hits');
 

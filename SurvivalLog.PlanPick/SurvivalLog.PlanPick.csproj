@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>SurvivalLog.PlanPick</AssemblyName>
     <RootNamespace>SurvivalLog.PlanPick</RootNamespace>
-    <Version>1.8.0</Version>
+    <Version>1.9.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <DebugType>embedded</DebugType>
@@ -71,7 +71,7 @@
   </ItemGroup>
 
 
-  <!-- ModCenter mcSpec 2 配置清单（内嵌资源） -->
+  <!-- ModCenter mcSpec 3 配置清单（内嵌资源） -->
   <ItemGroup>
     <EmbeddedResource Include="modcenter.json" />
   </ItemGroup>

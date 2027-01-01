@@ -5,11 +5,11 @@
 
 ## 一、这是干什么的
 
-每天的生存规划只随机发三张，想要的那张迟迟不来。本 mod 在生存规划三选一页的页脚加一个「自选规划」入口：点开是全部 465 项规划的目录，分类、筛选、排序、搜索随便挑，任何规划都能买——不在今日三张里的按默认两倍价（×200%，可调 100~300）购买，今日候选内的照常原价。
+每天的生存规划只随机发三张，想要的那张迟迟不来。本 mod 在生存规划三选一页的页脚加一个「自选规划」入口：点开是当前存档可用的全部生存规划目录（自动过滤已迁移至家具规划的旧卡，同时收录工坊/其他 Mod 新增的每日规划），分类、筛选、排序、搜索随便挑，任何规划都能买——不在今日三张里的按默认两倍价（×200%，可调 100~300）购买，今日候选内的照常原价。
 
 ## 二、功能清单
 
-- **全量 465 项目录**：四大类（物资贸易 / 家具扩建 / 属性成长 / 功能强化）+ 二级系列/区域筛选 + 状态筛选（可购/未解锁/已激活）+ 排序（默认/价格/解锁日）+ 关键词搜索（支持中文输入）；筛选与搜索的计数实时联动。
+- **全量规划目录**：三大类（属性成长 / 功能强化 / 物资贸易）+ 二级系列筛选 + 状态筛选（可购/未解锁/已激活）+ 排序（默认/价格/解锁日）+ 关键词搜索（支持中文输入）；筛选与搜索的计数实时联动。自动过滤已迁入家具规划的旧卡，并兼容工坊 Mod 与套件 Mod 新增的每日规划。
 - **未解锁项置灰并显示原因**：生存至第 N 天 / 前置未购 / 角色不符 / 特殊条件未满足——点一下就知道还缺什么，能规划整条成长线。
 - **自选购买默认消耗 ×200%**（可调 100~300 整数，100=原价）：实付=原价×百分比四舍五入取整，主角折扣照常参与；今日候选内购买永远原价。
 - **全走官方代码**：购买、扣点、激活、存档全部走游戏自己的逻辑，零新增存档字段，删 dll 即完全还原。
@@ -39,16 +39,16 @@
 | General.Enabled | true | 总开关。false=隐藏「自选规划」入口并停止注入；下次启动不加载 |
 | Cost.CostMultiplierPercent | 200 | 自选购买（不在今日候选名单）的生存点消耗百分比。整数 100~300：100=原价，200=翻倍（默认），300=三倍；实收=原价×百分比/100 四舍五入取整。今日候选内购买始终原价 |
 | List.ShowLocked | true | 列表展示未解锁规划（置灰 + 点击弹原因） |
-| List.ShowUnpooled | true | 列表展示从不进入抽取池的规划（机器人图纸/拾荒无人机） |
+| List.ShowUnpooled | false | 列表展示从不进入抽取池的规划（机器人图纸/多蛋多胎/藏货等，默认关闭） |
 | Debug.ListOnReady | true | 首次数据就绪时在日志列统计（分类计数/今日候选） |
 | Debug.Verbose | false | 每轮推送输出明细 |
 
 ## 六、English
 
-**Plan Pick** — Browse the full 465-item survival plan catalog and buy any plan at a configurable premium (default ×2); today's three picks always cost the original price.
+**Plan Pick** — Browse the full survival plan catalog for your current save and buy any plan at a configurable premium (default ×2); today's three picks always cost the original price.
 
 **Features**
-- Full catalog of 465 plans: 4 categories, sub-filters (series/zone), status filter, sorting by price/unlock day, and keyword search with Chinese IME support; filter counts update live.
+- Full catalog of survival plans: 3 categories (Attributes / Features / Supplies), series sub-filters, status filter, sorting by price/unlock day, and keyword search with Chinese IME support; filter counts update live. Automatically filters out legacy cards migrated to Furniture Planning and includes mod-added daily plan cards.
 - Locked plans are shown greyed out with the exact reason (survive to day N / prerequisite not bought / role mismatch / special condition).
 - Off-list purchases default to ×200% cost (adjustable 100–300; 100 = original price), rounded to the nearest integer; leader discounts still apply. Today's candidates always cost the original price.
 - Purchase, point deduction, activation and saving all run through the game's own code — no new save fields; delete the DLL and everything reverts.

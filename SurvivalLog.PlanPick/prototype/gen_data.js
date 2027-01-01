@@ -1,19 +1,17 @@
 // PlanPick 原型数据生成器：从 gamekb 表生成 plan_data.json
-// 用法：node gen_data.js <gamekb版本目录>  （默认 ../../../gamekb/2026-10-23_26157732）
+// 用法：node gen_data.js <gamekb版本目录>  （默认 ../../../gamekb/2026-12-30_27783103）
 // 规则与 DESIGN.md §4 一致；游戏更新后重跑 + 过目 diff。
 // 注意：icon 由官方 WebIcon "../../Res/..." 改写为 "/Res/..."（本地预览用；游戏内实装用原始路径）。
 const fs = require('fs');
 const path = require('path');
 
-const gamekb = path.resolve(process.argv[2] || path.join(__dirname, '../../gamekb/2026-10-23_26157732'));
+const gamekb = path.resolve(process.argv[2] || path.join(__dirname, '../../../gamekb/2026-12-30_27783103'));
 const tables = p => JSON.parse(fs.readFileSync(path.join(gamekb, 'tables', p), 'utf8'));
 
 const talent = tables('Config_Talent.json').data;
 const groups = tables('Config_RandomGroup.json').data;
 const daily = tables('Config_DailyRandom.json').data;
 const condSets = tables('Config_ConditionSet.json').data;
-let globalSettings = [];
-try { globalSettings = tables('Config_GlobalSetting.json').data || []; } catch { }
 
 const extraUnpooledIds = new Set([
     32191, 32192, 32193,
@@ -22,15 +20,20 @@ const extraUnpooledIds = new Set([
     32221, 32222, 32223,
     31712, 31713, 31714, 31715,
 ]);
-const furnitureEnhIds = new Set();
-const fpEnhRow = globalSettings.find(x => x.ID === 'FurniturePlanTalentEnh');
-if (fpEnhRow && fpEnhRow.Params3) {
-    String(fpEnhRow.Params3).split(';').forEach(seg => {
-        const idx = seg.indexOf(':');
-        if (idx < 0) return;
-        seg.slice(idx + 1).split('|').forEach(tok => { const id = parseInt(tok.trim(), 10); if (id > 0) furnitureEnhIds.add(id); });
-    });
-}
+// 镜像官方 GameKey.IsPlanCardBlockedForCurrentSave 在新版冬季存档（SaveVersion >= 2）下的屏蔽名单：
+// LegacyFurnitureRecipeCards (30) + LegacyOnlyPlanCards (54) = 84；游戏运行时由 C# 直接调用官方方法。
+const winterBlockedIds = new Set([
+    31362, 31363, 31364, 31365, 31366, 31367, 31368, 31369, 31370,
+    31395, 31396, 31397, 31398,
+    31412, 31413, 31414, 31415, 31416, 31417, 31418, 31419, 31420,
+    31423, 31424, 31425, 31426, 31427, 31428, 31429, 31430,
+    30771, 31301, 31302,
+    31751, 31752, 31753, 31761, 31762, 31763, 31771, 31772, 31773, 31741, 31742, 31743, 31111,
+    31384, 31385, 31386, 31394, 31399, 31941, 31942, 32171, 32172, 32173, 31101,
+    31261, 31262, 31263, 31611, 31612, 31613, 31271, 31272, 31273, 31463, 31141, 31591,
+    31724, 31725, 31726, 31727, 31728, 31729, 31730, 31681, 31691,
+    31991, 31992, 31993, 32001, 32002, 32003,
+]);
 
 // ---- 池最早出现日（DailyRandom 引用为准）----
 const poolFirstDay = {};
@@ -41,19 +44,16 @@ daily.forEach(r => (r.RandomPlanID || []).concat(r.SpecifiedPlanID || []).forEac
 // ---- 分类（按序判定）----
 const materialIds = new Set();
 groups.filter(g => [1005, 1009].includes(g.ID)).forEach(g => (g.IdList || []).forEach(id => materialIds.add(id)));
-const expandPool = new Set((groups.find(g => g.ID === 9122) || { IdList: [] }).IdList);
 const attrPool = new Set((groups.find(g => g.ID === 9241) || { IdList: [] }).IdList);
 
 function category(r) {
     const n = String(r.Name_Local || '');
-    const d = String(r.Dec_Local || '');
     if (materialIds.has(r.ID) || n.startsWith('空投补给')) return 'material';
-    if (n.startsWith('扩建·') || d.includes('家具位') || (expandPool.has(r.ID) && (n.includes('位') || d.includes('置物位')))) return 'expand';
     if (attrPool.has(r.ID) || (r.ID >= 30000 && r.ID < 31000)) return 'attribute';
     return 'function';
 }
 
-const rows_raw = talent.filter(r => r.Type === 2 && (r.Available === 1 || furnitureEnhIds.has(r.ID) || extraUnpooledIds.has(r.ID)));
+const rows_raw = talent.filter(r => r.Type === 2 && (r.Available === 1 || extraUnpooledIds.has(r.ID)) && !winterBlockedIds.has(r.ID));
 
 // ---- 每规划解锁日 = 所属各池最早日的最小值 ----
 const planDay = {};
@@ -63,8 +63,7 @@ groups.forEach(g => (g.IdList || []).forEach(id => {
 }));
 
 // ---- 二级分类（作者 2026-10-24 反馈：一级不够找）----
-// 规则：家具扩建 → 区域（"扩建·二楼中型位"取"二楼"，剥掉尾部 大/中/小/桌面位）；
-//       其余 → 系列（PlanLvGate 前置链成员取名字公共前缀；无链/孤立系列 → 独立规划）。
+// 规则：系列（PlanLvGate 前置链成员取名字公共前缀；无链/孤立系列 → 独立规划）。
 const condById = {};
 condSets.forEach(c => condById[c.ID] = c);
 const t2allIds = new Set(talent.filter(r => r.Type === 2).map(r => r.ID));
@@ -96,14 +95,6 @@ Object.values(chainMembers).forEach(g => {
     }
 });
 function subOf(r) {
-    if (category(r) === 'expand') {
-        if (String(r.Name_Local || '').startsWith('扩建·')) {
-            const seg = String(r.Name_Local).split('·')[1] || '';
-            const region = seg.replace(/(大型位|中型位|小型位|桌面位)$/, '') || seg;
-            return region;
-        }
-        if (Array.isArray(r.PlayerSelectId) && r.PlayerSelectId.length) return '专属家具位'; // 9122 池内角色家具位
-    }
     return seriesLabel[r.ID] || null;   // null -> 独立规划
 }
 
@@ -163,7 +154,6 @@ const out = {
     categories: [
         { key: 'attribute', name: '属性成长' },
         { key: 'function', name: '功能强化' },
-        { key: 'expand', name: '家具扩建' },
         { key: 'material', name: '物资贸易' },
     ],
     // 今日候选样例（原型演示"候选内原价"用；实装为运行期真实名单）

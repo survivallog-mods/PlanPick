@@ -10,10 +10,9 @@
   "tables": [
     { "table": "Config_ConditionSet", "cols": ["ID","Source","TalentNeed","SurvivalToDay","NeedFurnitureIds","NeedFurnitureObtainable","EventTag","EventTagOr","ExploreLevel","DefenseLevel","NeedTrapObtainable","PlantPotCount","BuffNeed","HistoryCount"], "invariant": "推导前置系列链(PlanLvGate*)与未解锁原因提示" },
     { "table": "Config_DailyRandom", "cols": ["Day","RandomPlanID","SpecifiedPlanID"], "invariant": "反算每张规划卡进入每日抽取池的最早解锁日" },
-    { "table": "Config_GlobalSetting", "accessor": "Get_Config_GlobalSetting", "cols": ["ID","Params3"], "keys": ["FurniturePlanTalentEnh"], "watch": ["schema","rowSemantics"], "invariant": "解析家具规划强化卡名单纳入可用目录" },
     { "table": "Config_PlayerSelect", "cols": ["ID","Name_Local"], "invariant": "角色专属规划锁定提示映射角色名称" },
-    { "table": "Config_RandomGroup", "cols": ["ID","IdList"], "keys": [1005,1009,9122,9241], "watch": ["schema","rowSemantics"], "invariant": "按组 ID 1005/1009/9122/9241 划分物资/扩建/属性分类并映射解锁日" },
-    { "table": "Config_Talent", "cols": ["ID","Type","Available","LvUpCost","WebIcon","ConditionSetId","PlayerSelectId","Name_Local","Dec_Local","IsReget"], "invariant": "筛选 Type==2 规划目录、动态读角色锁，并在 OnBuySurvivalPlan 期间临时改写 LvUpCost" }
+    { "table": "Config_RandomGroup", "cols": ["ID","IdList"], "keys": [1005,1009,9241], "watch": ["schema","rowSemantics"], "invariant": "按组 ID 1005/1009/9241 划分物资/属性分类并映射解锁日" },
+    { "table": "Config_Talent", "cols": ["ID","Type","Available","DemoTwoMode","EndlessMode","LvUpCost","WebIcon","ConditionSetId","PlayerSelectId","Name","Name_Local","Dec_Local","IsReget"], "invariant": "筛选 Type==2 规划目录、识别 Mod 规划卡与模式门禁、动态读角色锁，并在 OnBuySurvivalPlan 期间临时改写 LvUpCost" }
   ],
   "webui": {
     "pages": [
@@ -22,7 +21,7 @@
   },
   "chains": [
     "PlanTicker -> Injector.Tick/FocusTick -> RogueSelect iframe 注入 page.js + WebUILayer.IsPageActive/SetKeyboardEnabled + IME On",
-    "PlanState.TryBuildPayload -> ReduxUISystem(State_Web_RogueSelect/State_Data_Talent) + ConditionSetManager.CheckConditionSet -> __PlanPickBoot",
+    "PlanState.TryBuildPayload -> ModPlanCardPools.IsMissing + GameKey.IsPlanCardBlockedForCurrentSave/IsRowBlockedInDemoTwo/IsRowBlockedInEndless + ReduxUISystem(State_Web_RogueSelect/State_Data_Talent) + ConditionSetManager.CheckConditionSet -> __PlanPickBoot",
     "page.js postMessage(CLICK_BUY) -> SurvivalResultsManager.OnBuySurvivalPlan -> CostPatch Prefix/Finalizer 临时加价并还原"
   ]
 }

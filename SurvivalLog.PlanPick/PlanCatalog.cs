@@ -12,6 +12,8 @@ internal sealed class PlanEntry
     public int Cost; public bool IsReget; public int? UnlockDay;                 // null=不入池
     public List<int> PrereqIds = new(); public List<string> SpecialDesc = new(); public List<int> RoleIds = new();
     public int ConditionSetId;                                             // 官方特殊条件判定用（0=无条件）
+    public int DemoTwoMode, EndlessMode;                                   // 官方模式屏蔽用
+    public bool IsMod;                                                     // Mod 新增规划卡（工坊 planCards 或 BepInEx 注入）
 }
 
 internal static class PlanCatalog
@@ -30,32 +32,12 @@ internal static class PlanCatalog
         31712, 31713, 31714, 31715, // 医院藏货/学校藏货
     };
 
-    private static HashSet<int> CollectFurniturePlanTalentEnhIds(GameCore.HotUpdate.ConfigManager cm)
-    {
-        var ids = new HashSet<int>();
-        try
-        {
-            var raw = cm.Get_Config_GlobalSetting("FurniturePlanTalentEnh")?.Params3;
-            if (string.IsNullOrEmpty(raw)) return ids;
-            foreach (var seg in raw.Split(';'))
-            {
-                var colon = seg.IndexOf(':');
-                if (colon < 0 || colon + 1 >= seg.Length) continue;
-                foreach (var tok in seg.Substring(colon + 1).Split('|'))
-                    if (int.TryParse(tok.Trim(), out var id) && id > 0) ids.Add(id);
-            }
-        }
-        catch { }
-        return ids;
-    }
-
     internal static bool Build(GameCore.HotUpdate.ConfigManager cm)
     {
         var talentDict = cm._Config_Talent_Dict; var groupDict = cm._Config_RandomGroup_Dict;
         var dailyDict = cm._Config_DailyRandom_Dict; var condDict = cm._Config_ConditionSet_Dict;
-        var globalDict = cm._Config_GlobalSetting_Dict;
-        if (talentDict == null || groupDict == null || dailyDict == null || condDict == null || globalDict == null) return false;
-        if (talentDict.Count == 0 || groupDict.Count == 0 || dailyDict.Count == 0 || condDict.Count == 0 || globalDict.Count == 0) return false;
+        if (talentDict == null || groupDict == null || dailyDict == null || condDict == null) return false;
+        if (talentDict.Count == 0 || groupDict.Count == 0 || dailyDict.Count == 0 || condDict.Count == 0) return false;
         if (Plans != null)
         {
             // 失效复核（2026-10-25 465 项事故）：目录曾"构建即终身缓存"，注入晚到/表重建都追不进——
@@ -67,7 +49,7 @@ internal static class PlanCatalog
             BuildLog.Add("Talent 表行数 " + _builtTalentCount + "→" + talentDict.Count + "，目录重建");
             Plans = null;
         }
-        try { BuildCore(cm, talentDict, groupDict, dailyDict, condDict); _builtTalentCount = talentDict.Count; return true; }
+        try { BuildCore(talentDict, groupDict, dailyDict, condDict); _builtTalentCount = talentDict.Count; return true; }
         // 每 2s 重试下 BuildLog 只保留首条异常（与上一条相同则不重复添加，防无限增长）
         catch (Exception e)
         {
@@ -79,19 +61,19 @@ internal static class PlanCatalog
     }
 
     private static void BuildCore(
-        GameCore.HotUpdate.ConfigManager cm,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Talent> talentDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_RandomGroup> groupDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_DailyRandom> dailyDict,
         Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_ConditionSet> condDict)
     {
-        // ---- 1) 名单：Type==2 && (Available==1 || 家具规划强化卡 || ExtraUnpooledIds) ----
-        var furnitureEnhIds = CollectFurniturePlanTalentEnhIds(cm);
+        // ---- 1) 名单：Type==2 && (Available==1 || ExtraUnpooledIds) ----
+        // 家具规划专属强化卡（FurniturePlanTalentEnh 中 Available=0 项）不再拉入；
+        // 新/老存档动态屏蔽（含已迁家具规划的旧配方/旧强化/Mod 树节点）在 PlanState 走官方 GameKey.IsPlanCardBlockedForCurrentSave。
         var rows = new List<GameCore.HotUpdate.Config_Talent>();
         foreach (var kv in talentDict)
         {
             var r = kv.Value;
-            if (r.Type == 2 && (r.Available == 1 || furnitureEnhIds.Contains(r.ID) || ExtraUnpooledIds.Contains(r.ID)))
+            if (r.Type == 2 && (r.Available == 1 || ExtraUnpooledIds.Contains(r.ID)))
                 rows.Add(r);
         }
 
@@ -114,25 +96,29 @@ internal static class PlanCatalog
             foreach (var id in g.IdList)
                 if (!planDay.TryGetValue(id, out var cur) || d < cur) planDay[id] = d;
         }
+        // 官方创意工坊 Mod 规划卡经 ModPlanCardPools 注册到每日池（不写 Config_RandomGroup.IdList）
+        foreach (var r in rows)
+        {
+            if (planDay.ContainsKey(r.ID)) continue;
+            foreach (var kv in poolFirstDay)
+                if (SafeModPoolContains(kv.Key, r.ID) && (!planDay.TryGetValue(r.ID, out var cur) || kv.Value < cur))
+                    planDay[r.ID] = kv.Value;
+        }
 
-        // ---- 3) 分类（与 gen_data.js 同序）：物资→扩建→属性→功能 ----
+        // ---- 3) 分类（与 gen_data.js 同序）：物资→属性→功能 ----
         var materialIds = new HashSet<int>();
         foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && (g.ID == 1005 || g.ID == 1009)) foreach (var id in g.IdList) materialIds.Add(id); }
-        var expandPool = new HashSet<int>();
-        foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && g.ID == 9122) foreach (var id in g.IdList) expandPool.Add(id); }
         var attrPool = new HashSet<int>();
         foreach (var kv in groupDict) { var g = kv.Value; if (g.IdList != null && g.ID == 9241) foreach (var id in g.IdList) attrPool.Add(id); }
         string CatOf(GameCore.HotUpdate.Config_Talent r)
         {
             var n = r.Name_Local ?? "";
-            var d = r.Dec_Local ?? "";
-            if (materialIds.Contains(r.ID) || n.StartsWith("空投补给")) return "material";
-            if (n.StartsWith("扩建·") || d.Contains("家具位") || (expandPool.Contains(r.ID) && (n.Contains("位") || d.Contains("置物位")))) return "expand";
-            if (attrPool.Contains(r.ID) || (r.ID >= 30000 && r.ID < 31000)) return "attribute";
+            if (materialIds.Contains(r.ID) || n.StartsWith("空投补给") || SafeModPoolContains(1005, r.ID) || SafeModPoolContains(1009, r.ID)) return "material";
+            if (attrPool.Contains(r.ID) || (r.ID >= 30000 && r.ID < 31000) || SafeModPoolContains(9241, r.ID)) return "attribute";
             return "function";
         }
 
-        // ---- 4) 二级：前置链系列（LCP 剥尾 Lv/·）；扩建取区域段；专属家具位 ----
+        // ---- 4) 二级：前置链系列（LCP 剥尾 Lv/·） ----
         var condById = new Dictionary<int, GameCore.HotUpdate.Config_ConditionSet>();
         foreach (var kv in condDict) condById[kv.Key] = kv.Value;
         var t2all = new HashSet<int>();
@@ -162,8 +148,10 @@ internal static class PlanCatalog
         Plans = new List<PlanEntry>();
         foreach (var r in rows)
         {
+            bool isMod = SafeIsModPlanCard(r.ID) || (!string.IsNullOrEmpty(r.Name) && !r.Name.StartsWith("Talent_", StringComparison.Ordinal));
             var e = new PlanEntry { Id = r.ID, Name = r.Name_Local ?? "", Desc = r.Dec_Local ?? "",
-                Icon = r.WebIcon ?? "", Cost = r.LvUpCost, IsReget = r.IsReget, Cat = CatOf(r), ConditionSetId = r.ConditionSetId };
+                Icon = r.WebIcon ?? "", Cost = r.LvUpCost, IsReget = r.IsReget, Cat = CatOf(r), ConditionSetId = r.ConditionSetId,
+                DemoTwoMode = r.DemoTwoMode, EndlessMode = r.EndlessMode, IsMod = isMod };
             e.UnlockDay = planDay.TryGetValue(r.ID, out var ud) ? ud : (int?)null;
             if (r.ConditionSetId != 0 && condById.TryGetValue(r.ConditionSetId, out var c))
             {
@@ -182,18 +170,7 @@ internal static class PlanCatalog
             }
             var ps = r.PlayerSelectId;
             if (ps != null) for (int i = 0; i < ps.Count; i++) e.RoleIds.Add(ps[i]);
-            // 二级
-            if (e.Cat == "expand")
-            {
-                if ((r.Name_Local ?? "").StartsWith("扩建·"))
-                {
-                    var seg = r.Name_Local.Split('·').Length > 1 ? r.Name_Local.Split('·')[1] : "";
-                    e.Sub = System.Text.RegularExpressions.Regex.Replace(seg, @"(大型位|中型位|小型位|桌面位)$", "");
-                    if (e.Sub.Length == 0) e.Sub = seg;
-                }
-                else if (e.RoleIds.Count > 0) e.Sub = "专属家具位";
-            }
-            if (e.Sub == null) e.Sub = series.TryGetValue(r.ID, out var s) ? s : null;
+            e.Sub = series.TryGetValue(r.ID, out var s) ? s : null;
             Plans.Add(e);
         }
         var byCat = Plans.GroupBy(p => p.Cat);
@@ -206,5 +183,17 @@ internal static class PlanCatalog
         var s = ch[0].Name_Local ?? "";
         foreach (var r in ch) { var n = r.Name_Local ?? ""; int i = 0; while (i < s.Length && i < n.Length && s[i] == n[i]) i++; s = s.Substring(0, i); }
         return s;
+    }
+
+    private static bool SafeModPoolContains(int groupId, int cardId)
+    {
+        try { return GameCore.HotUpdate.ModPlanCardPools.Contains(groupId, cardId); }
+        catch { return false; }
+    }
+
+    private static bool SafeIsModPlanCard(int id)
+    {
+        try { return GameCore.HotUpdate.ModIdRanges.IsPlanCard(id); }
+        catch { return false; }
     }
 }

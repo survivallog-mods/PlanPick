@@ -102,7 +102,7 @@
 ### 3.1 payload 契约（`__PlanPickBoot` 单参 JSON，C# 全算 / JS 零推导）
 
 - 顶层：`{plans[], categories[], today[], points, mult, day, role, roleNames{}}`
-  （categories 固定四类 attribute/function/expand/material；today=今日候选 id 升序）。
+  （categories 固定三类 attribute/function/material；today=今日候选 id 升序）。
 - `plans[]` 每项：`{id, name, desc, icon, cost, isReget, cat, sub, unlockDay, today, exclusive, state, reasons[]}`。
 - **严格 null 语义**：`sub`/`unlockDay` 要么 JSON `null` 要么值——`sub=null` 独立规划、
   `unlockDay=null` 从不入池（图纸/无人机，受 ShowUnpooled 开关）；page.js 一律 `== null` 判。
@@ -117,21 +117,19 @@
 构建目录并缓存至进程结束——等价冻结，游戏更新**零维护**，无需随版本重跑脚本）；原型生成脚本
 `prototype/gen_data.js` 保留为**对照真源**（同一套规则，换代时跑 diff 复核分类口径）。
 
-**一级分类**（4 类）：
+**一级分类**（3 类）：
 
-| 分类 | 规则（按序） | 约数 |
-|---|---|---|
-| 物资贸易 | RandomGroup 1005「物资类」/ 1009「更贵物资」成员 | 9 |
-| 家具扩建 | 名称前缀 `扩建·` 或 9122「打工仔家扩建」池成员 | 83 |
-| 属性成长 | ID ∈ 30000~30999 | 93 |
-| 功能强化 | 其余 | 280 |
+| 分类 | 规则（按序） |
+|---|---|
+| 物资贸易 | RandomGroup 1005「物资类」/ 1009「更贵物资」成员，或名称前缀 `空投补给` |
+| 属性成长 | RandomGroup 9241 成员，或 ID ∈ 30000~30999 |
+| 功能强化 | 其余（含仅剩 1 张的家具位折扣卡 `33011 见缝插针`） |
 
 **二级分类**（作者 2026-10-24 反馈"一级不够找"追加）：
 
-| 一级 | 二级 = | 实测 |
-|---|---|---|
-| 家具扩建 | 区域：`扩建·二楼中型位` 取 `二楼`（剥尾部 大/中/小/桌面位）；池内非 `扩建·` 名且带角色白名单 → `专属家具位` | 12 区 + 专属家具位×33 + 独立×6 |
-| 属性成长 / 功能强化 / 物资贸易 | 系列：PlanLvGate 前置链成员取名字公共前缀（剥尾 ` Lv`/`·`，如 饱餐/节能/探索老手/滴酒不漏）；无链 → `独立规划` 桶 | 属性 21 系列+独立28；功能 64 系列+独立98；物资 9 全独立 |
+| 一级 | 二级 = |
+|---|---|
+| 属性成长 / 功能强化 / 物资贸易 | 系列：PlanLvGate 前置链成员取名字公共前缀（剥尾 ` Lv`/`·`，如 饱餐/节能/探索老手）；无链 → `独立规划` 桶 |
 
 全部 tab 不显示二级（系列跨类混合无意义），只留 状态筛选（全部/可购/未解锁/已激活）+
 排序（默认/价格↑↓/解锁日）+ 搜索 三个找卡轴。
@@ -142,11 +140,11 @@
 ## 5. 配置（cfg `com.local.survivallog.planpick`）
 
 | 项 | 默认 | 说明 |
-|---|---|---|
+|---|---|
 | General.Enabled | true | 总开关（ModCenter 启停位，2026-10-24）：false=Injector 巡检首行 RemoveEntry（移除 #ppEntry+关悬浮层+复位页面侧安装/签名标记）停推送、FocusTick 同门走现役还原分支交还键盘（SetKeyboardEnabled(false)+IME 还原）；下次启动 Load 在 Bind 后早退（不 PatchAll/不建 Ticker，零日志零注入——CostPatch 未挂，官方购买链原价）。恢复 true 后下一轮巡检整页重装（删 __PlanPickInstalled 放行双注入守卫，install 对 #pp-root/#pp-style 幂等） |
 | CostMultiplier | 2 | 自选消耗倍率（**1=原价（无加价）**；读取经 `Multiplier` 统一出口 sanitize：NaN/<1→1、>100→100——`Math.Max(1f,NaN)` 仍是 NaN，`(int)Round(NaN)` 会毒化表行） |
 | ShowLocked | true | 未解锁项展示（置灰+原因） |
-| ShowUnpooled | true | 不入池规划（图纸/无人机）展示 |
+| ShowUnpooled | false | 不入池规划（机器人图纸/多蛋多胎/藏货等，默认关闭）展示 |
 | ListOnReady | true | 首轮列统计（分类计数/候选名单） |
 | Verbose | false | 每轮明细 |
 
@@ -352,3 +350,9 @@
   BuildLog（重建时补"Talent 表行数 a→b，目录重建"行）。PlanTicker 巡检保留但仅余 UI 管道职责
   （page.js 安装/payload 推送/键盘桥/启停门），不再承担"等表"数据职责。
 - 版本与发版（2026-10-28 起，v2 迁移后）：版本号单源=本仓 csproj <Version>（作者定义）；单 mod 发版=本仓 .\release.ps1；ModShared 改动源=中枢仓 suite\ModShared（push_modshared 推送）。
+- 2026-12-31 过滤已迁家具规划卡 + 收拢分类 + 默认隐藏不入池（用户反馈修复）：
+  1. `PlanCatalog.cs` 移除 `FurniturePlanTalentEnh` 拉入逻辑（剔除 8 张 `Available=0` 的家具规划专属强化卡），保留 16 张 `ExtraUnpooledIds`；
+  2. `PlanState.TryBuildPayload` 每轮推送前调官方 `GameKey.IsPlanCardBlockedForCurrentSave(p.Id)` 实时跳过当前存档屏蔽卡（新版冬季档自动过滤 30 张旧家具配方卡 + 54 张旧版专属/已迁家具强化卡 + 工坊 Mod 家具树节点，老存档自动放行旧卡并屏蔽冬季新卡，切档不串缓存）；
+  3. 去掉仅剩 1 张卡的「家具扩建 (`expand`)」页签，将 `33011 见缝插针` 归入「功能强化」，一级分类收拢为 3 类（属性成长/功能强化/物资贸易）；
+  4. `List.ShowUnpooled` 默认值改为 `false`（`PlanPickPlugin.cs`），`modcenter.json` 同步升至 `mcSpec 3`；
+  5. Mod 规划卡与官方模式门禁补全：`PlanCatalog.cs` 通过 `ModPlanCardPools.Contains` 为工坊 Mod 规划卡推导解锁日与分类，并标记 `IsMod`（`ModIdRanges.IsPlanCard` 或非 `Talent_` 键名的 BepInEx 注入卡），`PlanState.cs` 在 `ShowUnpooled=false` 时仍放行 `IsMod` 与今日候选，并补齐 `ModPlanCardPools.IsMissing` / `IsRowBlockedInDemoTwo` / `IsRowBlockedInEndless` / `IsPureEndlessActive` 屏蔽。

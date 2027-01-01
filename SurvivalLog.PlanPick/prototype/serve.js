@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PROTO = __dirname;
-const WEBUI = path.join(__dirname, '../../gamekb/2026-10-23_26157732/webui');
+const WEBUI = path.join(__dirname, '../../../gamekb/2026-12-30_27783103/webui');
 const PORT = parseInt(process.argv[2] || '8612', 10);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf' };

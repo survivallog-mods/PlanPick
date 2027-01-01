@@ -1,9 +1,6 @@
 {
-  "mcSpec": 2,
-  "suite": true,
-  "id": "com.local.survivallog.planpick",
+  "mcSpec": 3,
   "display": "自选生存规划",
-  "en": "PlanPick",
   "summary": "生存规划改自选：解锁日全表候选 + 搜索 + 键盘；整数百分比加成。",
   "usage": {
     "intro": "每日规划不再赌三选一：规划页脚的「自选规划」入口打开全部规划目录，分类、筛选、搜索随便挑，想要哪张买哪张。",
@@ -28,38 +25,28 @@
   "groups": [
     {
       "title": "花费",
-      "order": 1,
       "items": [
         {
           "key": "Cost:CostMultiplierPercent",
           "label": "加成百分比（100=原值）",
           "badge": "now",
-          "type": "int",
-          "def": 200,
-          "step": 5,
-          "order": 10
+          "step": 5
         }
       ]
     },
     {
       "title": "列表",
-      "order": 2,
       "items": [
         {
           "key": "List:ShowLocked",
           "label": "展示未解锁规划（置灰+原因）",
-          "badge": "now",
-          "type": "bool",
-          "def": true,
-          "order": 10
+          "badge": "now"
         },
         {
           "key": "List:ShowUnpooled",
           "label": "展示不入池规划",
           "badge": "now",
-          "type": "bool",
-          "def": true,
-          "order": 20
+          "note": "含机器人图纸、多蛋多胎、藏货等不进每日抽卡池的隐藏规划（默认关闭）"
         }
       ]
     }

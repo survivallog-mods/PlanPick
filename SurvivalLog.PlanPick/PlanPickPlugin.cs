@@ -18,7 +18,7 @@ public sealed class PlanPickPlugin : BasePlugin
 {
     public const string Guid = "com.local.survivallog.planpick";
     public const string Name = "PlanPick";
-    public const string Version = "1.8.0";
+    public const string Version = "1.9.0";
 
     internal static new ManualLogSource Log;
     // General.Enabled 总开关（ModCenter 启停位，2026-10-24）：false=移除入口按钮停注入（含关悬浮层、
@@ -39,7 +39,7 @@ public sealed class PlanPickPlugin : BasePlugin
             new ConfigDescription("自选规划（不在今日候选名单）的生存点消耗百分比加成。整数 100~300：100=原值，200=翻倍（默认），300=三倍。不支持小数；实收=原价×百分比/100 四舍五入取整。今日候选内购买始终原价。",
                 new AcceptableValueRange<int>(100, 300)));
         ShowLocked = Config.Bind("List", "ShowLocked", true, "列表展示未解锁规划（置灰+点击弹原因）。");
-        ShowUnpooled = Config.Bind("List", "ShowUnpooled", true, "列表展示从不进入抽取池的规划（机器人图纸/拾荒无人机）。");
+        ShowUnpooled = Config.Bind("List", "ShowUnpooled", false, "列表展示从不进入抽取池的规划（机器人图纸/多蛋多胎/藏货等，默认关闭）。");
         ListOnReady = Config.Bind("Debug", "ListOnReady", true, "首次数据就绪时在日志列统计（分类计数/今日候选）。");
         Verbose = Config.Bind("Debug", "Verbose", false, "每轮推送输出明细。");
 
